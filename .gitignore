@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# 機密：金鑰、環境變數檔絕不進 repo
+.env
+*.key
+*-key.json
+credentials*.json
+service-account*.json
+# 個人筆記絕不進 repo
+notes/
