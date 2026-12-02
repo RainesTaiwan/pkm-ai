@@ -1,0 +1,21 @@
+# D23 診斷用：不使用任何 uses: action，只用 run 印出環境資訊。
+# 用來比對：如果這個能跑、ci-cd.yml 不能跑，問題就出在 uses: 的 action（例如 lockfile 或允許的 action 政策）。
+name: debug
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Print context
+        run: |
+          echo "event=$GITHUB_EVENT_NAME ref=$GITHUB_REF sha=$GITHUB_SHA"
+          echo "repo=$GITHUB_REPOSITORY actor=$GITHUB_ACTOR"
+          echo "runner=$RUNNER_OS $RUNNER_ARCH"
+          uname -a
