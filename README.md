@@ -1,8 +1,134 @@
 # PKM AI
 
-個人筆記問答 AI（GCP：Cloud Run + Vertex AI）。目前為 D23 骨架。
+## What it does
 
-## 本機執行
+PKM AI is a RAG (retrieval-augmented generation) Q&A assistant built on
+Google Cloud. It answers questions from my own study notes using Gemini,
+and every answer links back to the pages it used.
+
+**Planned features, in order:**
+1. Q&A over my notes, with citations
+2. Quiz questions generated from the mistakes I've made
+3. Study-progress lookup
+
+**Who can use what:** the notes live on my public portfolio site
+(raineschen.dev), so anyone can read them. The Q&A calls paid AI services
+on every question, so it is limited to my own account through Google sign-in
+and an email allowlist.
+
+**Status:** deployment pipeline is done (GitHub Actions → Cloud Run, keyless
+auth with Workload Identity Federation). Retrieval is prototyped. The Q&A
+itself is being built now.
+
+## Data flow
+
+**Indexing** (runs when the site content changes)
+
+```
+site build → corpus.json (text + URL + title + language)
+          → split into chunks
+          → embeddings (Vertex AI, asia-east1)
+          → index file in Cloud Storage
+```
+
+**Asking** (runs on every question)
+
+```
+[browser]
+  1. sign in with Google → ID token
+  2. send question + ID token → /ask on Cloud Run
+[Cloud Run]
+  3. verify the token and the email allowlist
+       └─ not allowed → 401/403, no paid service is called
+  4. hybrid search: BM25 + vector search, merged with RRF
+  5. rerank the top candidates with the Ranking API
+  6. Gemini answers from the top chunks only, with links
+  ← answer + cited URLs
+```
+
+The access check runs on the server before anything else. Search, reranking
+and Gemini all cost money per call, so a request that isn't allowed is
+rejected before it can create any cost.
+
+## Components and why
+
+- **Index: a JSON file in Cloud Storage, loaded into memory at startup.**
+  The notes are only a few thousand chunks, so a file costs almost nothing.
+  Vertex AI Vector Search is billed even when nobody uses it, and a Postgres
+  database with pgvector has to stay running.
+  *Trade-off:* every content change means rebuilding the file, and a cold
+  start has to load it first. If the data grows to millions of chunks, I'd
+  move to a managed vector database.
+
+- **Owner-only access: public Cloud Run + ID token check in code + email allowlist.**
+  This is the route Google's Cloud Run docs give for end users. IAP is listed
+  for internal users.
+  *Trade-off:* anyone can reach the URL, so the code must reject requests
+  before calling anything paid, backed by `--max-instances 1` and a budget alert.
+
+- **Model: Gemini 2.5 Flash.**
+  At about 20 questions a day it costs around $1.90/month, about $1 more than
+  Flash-Lite. I start with the stronger model to get answer quality right first.
+  *Trade-off:* higher cost per question. Once I can measure answer quality,
+  I'll test whether Flash-Lite is good enough.
+
+- **Region: asia-east1 (Taiwan) for Cloud Run, storage and embeddings.**
+  The Ranking API only offers a global endpoint, so the rerank step sends text
+  outside Taiwan.
+  *Trade-off:* fine for public course notes. Before adding private project
+  documents, I need to decide whether to keep reranking or drop it.
+
+## Monthly cost estimate
+
+**Assumptions:** 20 questions a day (600 a month). Each question sends about
+3,000 input tokens (question + 5 chunks + instructions) and gets about
+500 output tokens back, thinking included.
+
+| Item | Per question | Per month (600) |
+|---|---|---|
+| Gemini 2.5 Flash input (3,000 × $0.30/1M) | $0.0009 | $0.54 |
+| Gemini 2.5 Flash output (500 × $2.50/1M) | $0.00125 | $0.75 |
+| Rerank (1 query, $1 per 1,000) | $0.001 | $0.60 |
+| Embed the question (~30 tokens) | ~$0.000005 | ~$0 |
+| Cloud Run (3,000 vCPU-s, free tier is 180,000) | $0 | $0 |
+| Cloud Storage (a few MB) | | < $0.001 |
+| **Total** | **≈ $0.0032** | **≈ $1.90** |
+
+Re-indexing the whole site: about 137,000 characters. Even at one token per
+character, that's about $0.02.
+
+Prices from Google's pricing pages, checked 2026-12-08. The Cloud Run free
+tier is shared across the billing account.
+
+## Security
+
+- **No service-account keys anywhere.** GitHub Actions logs in to Google Cloud
+  with Workload Identity Federation: GitHub proves who it is with a short-lived
+  OIDC token, and only this repository is accepted.
+- **Two service accounts, least privilege.** A deployer account for CI and a
+  separate runtime account the service runs as, each with only the roles it needs.
+- **Secrets stay out of the code.** Secrets live in Secret Manager (stored in
+  asia-east1 only) and are injected at runtime with a pinned version; only the
+  runtime account can read them. The project ID, WIF provider and deployer
+  account are kept in GitHub Actions secrets.
+- **Cost guardrails.** `--max-instances 1` caps how many instances can run, and a
+  budget alert emails me at 50%, 90% and 100%.
+- **Access check first.** The service is currently deployed with
+  `--no-allow-unauthenticated`, so a request without credentials gets 403.
+  When the Q&A goes live, it will be public and verify the Google ID token and
+  email allowlist before calling anything paid.
+
+## Not built yet
+
+- Quiz questions from my mistakes, study-progress lookup, adding notes
+- Private project documents, in a separate index (needs a decision on reranking,
+  since the Ranking API only has a global endpoint)
+- AI-generated text diagrams and data-flow charts to help me remember
+- Agent features with Google ADK
+- A paid version for other users
+
+## Run locally
+
 ```
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -11,11 +137,11 @@ python -m venv .venv
 ```
 
 ## CI/CD
-`.github/workflows/ci-cd.yml`：push 到 `main` → `test`（pytest）→ 通過才 `deploy` 到 Cloud Run（`asia-east1`）。
 
-- 驗證：Workload Identity Federation（provider 只接受 `RainesTaiwan/pkm-ai`），GitHub 以短期憑證扮演 `gh-deployer`；repo 內沒有任何金鑰。
-- 執行身分：專用 service account `pkm-api`（不用 default compute SA）。
-- 機密：Secret Manager `demo-secret`（只存放在 `asia-east1`，只有 `pkm-api` 可讀），以環境變數 `DEMO_SECRET` 注入並固定版本。
-- 存取：`--no-allow-unauthenticated`，未帶身分回 403；`--max-instances 1` 限制費用上限。
+`.github/workflows/ci-cd.yml`: push to `main` → `test` (pytest) → `deploy` to
+Cloud Run (`asia-east1`) only if the tests pass.
 
-⚠️ 每次 push 到 `main` 都會部署。練習結束後要刪除 Cloud Run 服務、`cloud-run-source-deploy` repository 和 `run-sources-*` bucket；只改文件時在 commit 訊息加 `[skip ci]`。
+Every push to `main` deploys. The service is only kept running while I'm
+practising: afterwards I delete the Cloud Run service, the
+`cloud-run-source-deploy` repository and the `run-sources-*` bucket. Commits
+that only change docs use `[skip ci]`.
