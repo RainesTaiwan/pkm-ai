@@ -94,8 +94,8 @@ rejected before it can create any cost.
 | Cloud Storage (a few MB) | | < $0.001 |
 | **Total** | **≈ $0.0032** | **≈ $1.90** |
 
-Re-indexing the whole site: about 137,000 characters. Even at one token per
-character, that's about $0.02.
+Re-indexing the whole site: about 210,000 characters (measured). Even at one token per
+character, that's about $0.03.
 
 Prices from Google's pricing pages, checked 2026-12-08. The Cloud Run free
 tier is shared across the billing account.
