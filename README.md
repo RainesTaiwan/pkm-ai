@@ -138,6 +138,18 @@ python -m venv .venv
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+Ask a question (needs `gcloud auth application-default login`; about $0.002 each):
+
+```
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/ask `
+  -ContentType "application/json" -Body '{"question": "Why does LeetCode 11 move the shorter side?"}'
+```
+
+Code layout: `app/search.py` (BM25, cosine, RRF), `app/grounding.py` (rules,
+prompt, citation check), `app/rag.py` (the pipeline), `app/clients.py` (the
+only file that calls Google Cloud). Tests replace the cloud calls with fakes,
+so `pytest` costs nothing.
+
 ## CI/CD
 
 `.github/workflows/ci-cd.yml`: push to `main` → `test` (pytest) → `deploy` to

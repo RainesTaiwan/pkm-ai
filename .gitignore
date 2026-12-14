@@ -11,3 +11,5 @@ credentials*.json
 service-account*.json
 # 個人筆記絕不進 repo
 notes/
+# 本機的索引副本（從 Cloud Storage 下載，不進 repo）
+index.json
