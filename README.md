@@ -123,8 +123,8 @@ tier is shared across the billing account.
 ## Not built yet
 
 - Quiz questions from my mistakes, study-progress lookup, adding notes
-- Private project documents, in a separate index (needs a decision on reranking,
-  since the Ranking API only has a global endpoint)
+- Private project documents, in a separate index (needs a decision on where text may go,
+  since the Ranking API and the Gemini call both use the global endpoint)
 - AI-generated text diagrams and data-flow charts to help me remember
 - Agent features with Google ADK
 - A paid version for other users
