@@ -66,15 +66,17 @@ rejected before it can create any cost.
   *Trade-off:* anyone can reach the URL, so the code must reject requests
   before calling anything paid, backed by `--max-instances 1` and a budget alert.
 
-- **Model: Gemini 2.5 Flash.**
-  At about 20 questions a day it costs around $1.90/month, about $1 more than
-  Flash-Lite. I start with the stronger model to get answer quality right first.
-  *Trade-off:* higher cost per question. Once I can measure answer quality,
-  I'll test whether Flash-Lite is good enough.
+- **Model: Gemini 3.5 Flash-Lite, through the global endpoint.**
+  The first pick was Gemini 2.5 Flash, but it was retired on Vertex AI on
+  October 20, 2026 and returns 404. Of the two listed replacements,
+  3.5 Flash-Lite keeps the same price ($0.30 / $2.50 per 1M tokens);
+  3.8 Flash doubles to $1.50 / $7.50 on January 1, 2027.
+  *Trade-off:* a lighter model. Once I can measure answer quality (D37),
+  I'll test whether a stronger one is worth the cost.
 
 - **Region: asia-east1 (Taiwan) for Cloud Run, storage and embeddings.**
-  The Ranking API only offers a global endpoint, so the rerank step sends text
-  outside Taiwan.
+  The Ranking API only offers a global endpoint, and the Gemini call also goes
+  through `global`, so rerank and answer generation send text outside Taiwan.
   *Trade-off:* fine for public course notes. Before adding private project
   documents, I need to decide whether to keep reranking or drop it.
 
@@ -86,8 +88,8 @@ rejected before it can create any cost.
 
 | Item | Per question | Per month (600) |
 |---|---|---|
-| Gemini 2.5 Flash input (3,000 × $0.30/1M) | $0.0009 | $0.54 |
-| Gemini 2.5 Flash output (500 × $2.50/1M) | $0.00125 | $0.75 |
+| Gemini 3.5 Flash-Lite input (3,000 × $0.30/1M) | $0.0009 | $0.54 |
+| Gemini 3.5 Flash-Lite output (500 × $2.50/1M) | $0.00125 | $0.75 |
 | Rerank (1 query, $1 per 1,000) | $0.001 | $0.60 |
 | Embed the question (~30 tokens) | ~$0.000005 | ~$0 |
 | Cloud Run (3,000 vCPU-s, free tier is 180,000) | $0 | $0 |
