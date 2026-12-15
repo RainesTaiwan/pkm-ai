@@ -61,8 +61,10 @@ def test_out_of_range_citations_mean_not_found():
 def test_ask_endpoint_and_validation(monkeypatch):
     p, _ = fake_pipeline({"found": True, "answer": "ok", "citations": [2]})
     monkeypatch.setattr(main, "get_pipeline", lambda: p)
+    main.app.dependency_overrides[main.owner_only] = lambda: {"sub": "test"}   # auth is tested in test_auth.py
     c = TestClient(main.app)
     r = c.post("/ask", json={"question": "why move the shorter side"})
     assert r.status_code == 200 and r.json()["found"] is True
     assert c.post("/ask", json={"question": ""}).status_code == 422
     assert c.post("/ask", json={"question": "x" * 501}).status_code == 422
+    main.app.dependency_overrides.clear()

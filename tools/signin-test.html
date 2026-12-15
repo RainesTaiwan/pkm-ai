@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Google's docs: when testing over http on localhost, use this referrer policy -->
+<meta name="referrer" content="no-referrer-when-downgrade">
+<title>PKM AI sign-in test (local only)</title>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<style>
+  body { font: 15px system-ui, sans-serif; max-width: 760px; margin: 32px auto; padding: 0 16px; }
+  input { width: 100%; padding: 8px; margin: 4px 0 12px; font: 14px monospace; }
+  button { padding: 8px 14px; margin-right: 8px; }
+  pre { background: #f4f4f4; padding: 12px; white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>PKM AI sign-in test</h1>
+<p>Local test page for D34. Nothing here is stored; the client ID is typed in each time so it never lives in the repo.</p>
+
+<label>OAuth client ID</label>
+<input id="cid" placeholder="xxxxxxxx.apps.googleusercontent.com">
+<label>API base URL</label>
+<input id="api" value="http://127.0.0.1:8000">
+<button id="load">1. Load Google sign-in</button>
+<div id="btn" style="margin:12px 0"></div>
+
+<button id="ask" disabled>2. Ask with my token</button>
+<button id="nologin">Ask without a token</button>
+<pre id="out">Not signed in.</pre>
+
+<script>
+  let token = null
+  const out = (x) => { document.getElementById('out').textContent = typeof x === 'string' ? x : JSON.stringify(x, null, 2) }
+
+  // Shows what is inside the token. Display only: the real check happens on the server.
+  function payload(jwt) {
+    const b64 = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(decodeURIComponent(atob(b64).split('').map(c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('')))
+  }
+
+  document.getElementById('load').onclick = () => {
+    google.accounts.id.initialize({
+      client_id: document.getElementById('cid').value.trim(),
+      callback: (resp) => {
+        token = resp.credential
+        const p = payload(token)
+        document.getElementById('ask').disabled = false
+        out({ signed_in_as: p.email, sub: p.sub, aud: p.aud, expires: new Date(p.exp * 1000).toLocaleTimeString() })
+      }
+    })
+    google.accounts.id.renderButton(document.getElementById('btn'), { theme: 'outline', size: 'large' })
+  }
+
+  async function ask(withToken) {
+    const headers = { 'Content-Type': 'application/json' }
+    if (withToken) headers.Authorization = 'Bearer ' + token
+    try {
+      const r = await fetch(document.getElementById('api').value.trim() + '/ask', {
+        method: 'POST', headers, body: JSON.stringify({ question: 'Why does LeetCode 11 move the shorter side?' })
+      })
+      out({ status: r.status, body: await r.json() })
+    } catch (e) {
+      out('Request failed (often CORS: is ALLOWED_ORIGINS set to this page\'s origin?)\n' + e)
+    }
+  }
+  document.getElementById('ask').onclick = () => ask(true)
+  document.getElementById('nologin').onclick = () => ask(false)
+</script>
+</body>
+</html>

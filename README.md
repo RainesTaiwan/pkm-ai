@@ -152,6 +152,19 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/ask `
   -ContentType "application/json" -Body '{"question": "Why does LeetCode 11 move the shorter side?"}'
 ```
 
+Owner-only access (D34): `/ask` needs a Google ID token from the owner's account.
+Set three environment variables before starting the API:
+
+```
+$env:OAUTH_CLIENT_ID = "<web client ID>"        # the token's audience must match it
+$env:ALLOWED_SUBS = "<your Google account sub>" # comma-separated; sub, not email
+$env:ALLOWED_ORIGINS = "http://localhost:5500"  # who may call /ask from a browser
+```
+
+Then serve `tools/signin-test.html` with `python -m http.server 5500 -d tools` and
+open http://localhost:5500/signin-test.html. Without a token `/ask` returns 401,
+with someone else's account 403, and nothing paid runs in either case.
+
 Code layout: `app/search.py` (BM25, cosine, RRF), `app/grounding.py` (rules,
 prompt, citation check), `app/rag.py` (the pipeline), `app/clients.py` (the
 only file that calls Google Cloud). Tests replace the cloud calls with fakes:

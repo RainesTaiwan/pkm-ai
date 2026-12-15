@@ -2,10 +2,23 @@
 import os
 from functools import lru_cache
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .auth import OwnerOnly
+
 app = FastAPI(title="PKM AI")
+
+# Browsers may only call /ask from these origins (comma-separated), e.g. the portfolio site.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()],
+    allow_methods=["POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+owner_only = OwnerOnly()
 
 
 class AskRequest(BaseModel):
@@ -27,5 +40,5 @@ def health():
 
 
 @app.post("/ask")
-def ask(req: AskRequest):
+def ask(req: AskRequest, user: dict = Depends(owner_only)):
     return get_pipeline().ask(req.question.strip())
