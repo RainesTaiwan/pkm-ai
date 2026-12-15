@@ -138,6 +138,11 @@ python -m venv .venv
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+On a Windows ARM64 machine, create the venv with an **x64** Python (by full
+path) and check `python -c "import platform; print(platform.machine())"` prints
+`AMD64`: `grpcio` has no ready-made ARM64 package there and pip would try to
+compile it.
+
 Ask a question (needs `gcloud auth application-default login`; about $0.002 each):
 
 ```
