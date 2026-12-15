@@ -2,7 +2,9 @@
 import json
 import os
 
-PROJECT = os.environ.get("GCP_PROJECT", "pkm-ai-515705")
+# The project ID comes from the environment (Cloud Run: set by CI from a secret; locally: $env:GCP_PROJECT).
+# It is never written in this public repo.
+PROJECT = os.environ.get("GCP_PROJECT", "")
 BUCKET = os.environ.get("INDEX_BUCKET", f"{PROJECT}-index")
 INDEX_PATH = "index/index.json"
 EMBED_REGION = "asia-east1"
@@ -13,18 +15,25 @@ RANK_MODEL = "semantic-ranker-default@latest"
 DIM = 768
 
 
+def _require_project():
+    if not PROJECT:
+        raise RuntimeError("Set the GCP_PROJECT environment variable to your Google Cloud project ID")
+
+
 def load_chunks():
     """INDEX_FILE (a local copy) wins; otherwise read index.json from Cloud Storage."""
     local = os.environ.get("INDEX_FILE")
     if local:
         with open(local, encoding="utf-8") as f:
             return json.load(f)["chunks"]
+    _require_project()
     from google.cloud import storage
     blob = storage.Client(project=PROJECT).bucket(BUCKET).blob(INDEX_PATH)
     return json.loads(blob.download_as_text())["chunks"]
 
 
 def make_functions():
+    _require_project()
     from google import genai
     from google.genai import types
     from google.cloud import discoveryengine_v1 as de

@@ -143,6 +143,8 @@ path) and check `python -c "import platform; print(platform.machine())"` prints
 `AMD64`: `grpcio` has no ready-made ARM64 package there and pip would try to
 compile it.
 
+Set your project ID first (it is never stored in this repo): `$env:GCP_PROJECT = "<project-id>"`.
+
 Ask a question (needs `gcloud auth application-default login`; about $0.002 each):
 
 ```
