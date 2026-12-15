@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:                 # 也可以在 GitHub 上手動按 Run workflow
 
 # 同一時間只跑一個部署，新的 push 不會跟舊的搶
 concurrency:
@@ -32,7 +33,7 @@ jobs:
 
   deploy:
     needs: test                      # 測試沒過就不部署
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,5 +66,32 @@ jobs:
             --service-account "pkm-api@${PROJECT_ID}.iam.gserviceaccount.com" \
             --no-allow-unauthenticated \
             --max-instances 1 \
+            --memory 512Mi \
             --update-secrets DEMO_SECRET=demo-secret:1 \
+            --set-env-vars GCP_PROJECT="$PROJECT_ID" \
             --quiet
+
+      # 部署完先對真的服務打一次：fake 測不到 API 改變（例如 D31 的模型退役）
+      - name: Get service URL
+        id: url
+        run: echo "url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@v3
+        id: idtoken
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.url.outputs.url }}
+          id_token_include_email: true
+
+      - name: Smoke test (/health, then one real /ask, about $0.002)
+        env:
+          URL: ${{ steps.url.outputs.url }}
+          TOKEN: ${{ steps.idtoken.outputs.id_token }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$URL/health"; echo
+          out=$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+                -d '{"question": "What is the capital of France?"}' "$URL/ask")
+          echo "$out"
+          echo "$out" | grep -q '"found":false' || { echo "Smoke test failed: expected found=false"; exit 1; }
