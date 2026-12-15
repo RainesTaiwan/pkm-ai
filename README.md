@@ -147,8 +147,10 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/ask `
 
 Code layout: `app/search.py` (BM25, cosine, RRF), `app/grounding.py` (rules,
 prompt, citation check), `app/rag.py` (the pipeline), `app/clients.py` (the
-only file that calls Google Cloud). Tests replace the cloud calls with fakes,
-so `pytest` costs nothing.
+only file that calls Google Cloud). Tests replace the cloud calls with fakes:
+they're stable, run in under a second, and CI needs no Google credentials.
+Fakes can't catch a real API changing (like the model retired in D31), so the
+real calls are checked by running `/ask` end to end.
 
 ## CI/CD
 
