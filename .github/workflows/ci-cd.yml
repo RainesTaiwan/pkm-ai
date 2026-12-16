@@ -17,6 +17,7 @@ env:
   PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
   REGION: asia-east1
   SERVICE: pkm-api
+  SITE_ORIGIN: https://raineschen.dev   # 唯一允許從瀏覽器呼叫 /ask 的網站
 
 jobs:
   test:
@@ -46,8 +47,10 @@ jobs:
           A: ${{ secrets.GCP_PROJECT_ID }}
           B: ${{ secrets.GCP_WIF_PROVIDER }}
           C: ${{ secrets.GCP_DEPLOYER_SA }}
+          D: ${{ secrets.OAUTH_CLIENT_ID }}
+          E: ${{ secrets.ALLOWED_SUBS }}
         run: |
-          [ -n "$A" ] && [ -n "$B" ] && [ -n "$C" ] || { echo "Missing secret: set GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_DEPLOYER_SA in Settings → Secrets and variables → Actions"; exit 1; }
+          [ -n "$A" ] && [ -n "$B" ] && [ -n "$C" ] && [ -n "$D" ] && [ -n "$E" ] || { echo "Missing secret: set GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_DEPLOYER_SA, OAUTH_CLIENT_ID, ALLOWED_SUBS in Settings → Secrets and variables → Actions"; exit 1; }
 
       - uses: google-github-actions/auth@v3
         with:
@@ -57,18 +60,23 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v3
 
+      # 公開服務（D35）：關掉 Cloud Run 的 IAM 呼叫檢查，改由 app 自己驗 Google ID token + 白名單（app/auth.py）
+      # --set-env-vars 用 ^;^ 把分隔符號改成分號，因為 ALLOWED_SUBS 裡面有逗號
       - name: Deploy to Cloud Run
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          ALLOWED_SUBS: ${{ secrets.ALLOWED_SUBS }}
         run: |
           gcloud run deploy "$SERVICE" \
             --source . \
             --project "$PROJECT_ID" \
             --region "$REGION" \
             --service-account "pkm-api@${PROJECT_ID}.iam.gserviceaccount.com" \
-            --no-allow-unauthenticated \
+            --no-invoker-iam-check \
             --max-instances 1 \
             --memory 512Mi \
             --update-secrets DEMO_SECRET=demo-secret:1 \
-            --set-env-vars GCP_PROJECT="$PROJECT_ID" \
+            --set-env-vars "^;^GCP_PROJECT=$PROJECT_ID;OAUTH_CLIENT_ID=$OAUTH_CLIENT_ID;ALLOWED_SUBS=$ALLOWED_SUBS;ALLOWED_ORIGINS=$SITE_ORIGIN" \
             --quiet
 
       # 部署完先對真的服務打一次：fake 測不到 API 改變（例如 D31 的模型退役）
@@ -76,22 +84,34 @@ jobs:
         id: url
         run: echo "url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
 
+      # CI 也需要一個「被允許的帳號」：部署用的服務帳號拿一個 audience = OAuth client ID 的 ID token，
+      # 它的 sub（服務帳號的 unique ID）放在 ALLOWED_SUBS 裡
       - uses: google-github-actions/auth@v3
         id: idtoken
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_DEPLOYER_SA }}
           token_format: id_token
-          id_token_audience: ${{ steps.url.outputs.url }}
+          id_token_audience: ${{ secrets.OAUTH_CLIENT_ID }}
           id_token_include_email: true
 
-      - name: Smoke test (/health, then one real /ask, about $0.002)
+      - name: Smoke test (health, CORS, 401 without a token, one real /ask about $0.002)
         env:
           URL: ${{ steps.url.outputs.url }}
           TOKEN: ${{ steps.idtoken.outputs.id_token }}
         run: |
-          curl -fsS -H "Authorization: Bearer $TOKEN" "$URL/health"; echo
+          fail() { echo "Smoke test failed: $1"; exit 1; }
+          curl -fsS "$URL/health"; echo
+          # 瀏覽器預檢：網站的來源要被允許
+          curl -sS -o /dev/null -D headers.txt -X OPTIONS "$URL/ask" \
+            -H "Origin: $SITE_ORIGIN" -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: authorization,content-type"
+          grep -qi "^access-control-allow-origin: $SITE_ORIGIN" headers.txt || fail "CORS does not allow $SITE_ORIGIN"
+          # 沒有 token 要 401（503 代表 OAUTH_CLIENT_ID 或 ALLOWED_SUBS 沒設定）
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" -d '{"question": "hi"}' "$URL/ask")
+          [ "$code" = "401" ] || fail "expected 401 without a token, got $code"
+          # 被允許的 token：真的跑完整條流程
           out=$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
                 -d '{"question": "What is the capital of France?"}' "$URL/ask")
           echo "$out"
-          echo "$out" | grep -q '"found":false' || { echo "Smoke test failed: expected found=false"; exit 1; }
+          echo "$out" | grep -q '"found":false' || fail "expected found=false"

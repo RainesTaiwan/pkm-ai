@@ -14,7 +14,7 @@ and every answer links back to the pages it used.
 **Who can use what:** the notes live on my public portfolio site
 (raineschen.dev), so anyone can read them. The Q&A calls paid AI services
 on every question, so it is limited to my own account through Google sign-in
-and an email allowlist.
+and an allowlist of Google account IDs.
 
 **Status:** deployment pipeline is done (GitHub Actions → Cloud Run, keyless
 auth with Workload Identity Federation). Retrieval is prototyped. The Q&A
@@ -38,7 +38,7 @@ site build → corpus.json (text + URL + title + language)
   1. sign in with Google → ID token
   2. send question + ID token → /ask on Cloud Run
 [Cloud Run]
-  3. verify the token and the email allowlist
+  3. verify the token and the account allowlist
        └─ not allowed → 401/403, no paid service is called
   4. hybrid search: BM25 + vector search, merged with RRF
   5. rerank the top candidates with the Ranking API
@@ -60,7 +60,7 @@ rejected before it can create any cost.
   start has to load it first. If the data grows to millions of chunks, I'd
   move to a managed vector database.
 
-- **Owner-only access: public Cloud Run + ID token check in code + email allowlist.**
+- **Owner-only access: public Cloud Run + ID token check in code + account allowlist.**
   This is the route Google's Cloud Run docs give for end users. IAP is listed
   for internal users.
   *Trade-off:* anyone can reach the URL, so the code must reject requests
@@ -115,10 +115,10 @@ tier is shared across the billing account.
   account are kept in GitHub Actions secrets.
 - **Cost guardrails.** `--max-instances 1` caps how many instances can run, and a
   budget alert emails me at 50%, 90% and 100%.
-- **Access check first.** The service is currently deployed with
-  `--no-allow-unauthenticated`, so a request without credentials gets 403.
-  When the Q&A goes live, it will be public and verify the Google ID token and
-  email allowlist before calling anything paid.
+- **Access check first.** The service is public (`--no-invoker-iam-check`), so the
+  app checks every `/ask` itself: no or invalid Google ID token → 401, an account
+  not on the allowlist → 403, missing sign-in settings → 503. All of this happens
+  before anything paid is called. `/health` stays public and calls nothing paid.
 
 ## Not built yet
 
@@ -176,6 +176,16 @@ real calls are checked by running `/ask` end to end.
 
 `.github/workflows/ci-cd.yml`: push to `main` → `test` (pytest) → `deploy` to
 Cloud Run (`asia-east1`) only if the tests pass.
+
+The deploy sets the sign-in settings from GitHub Actions secrets
+(`OAUTH_CLIENT_ID`, `ALLOWED_SUBS`) and allows only https://raineschen.dev to call
+`/ask` from a browser. `ALLOWED_SUBS` holds my account and the deployer service
+account's unique ID, so CI can get an allowed ID token for the smoke test.
+The smoke test then checks `/health`, the CORS preflight from the site, a 401
+without a token, and one real question that must come back `found: false`.
+
+The deployer account needs `run.services.setIamPolicy` to turn off the Cloud Run
+invoker check; it gets that from a one-permission custom role.
 
 Every push to `main` deploys. The service is only kept running while I'm
 practising: afterwards I delete the Cloud Run service, the
